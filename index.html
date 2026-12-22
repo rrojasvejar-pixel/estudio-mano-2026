@@ -110,6 +110,7 @@ button, input, select { font: inherit; color: inherit; }
   font-size: .8rem; color: var(--muted); margin-bottom: 12px;
 }
 .tag { background: var(--bg3); padding: 2px 9px; border-radius: 99px; font-size: .75rem; color: var(--text); }
+.tag.source { background: rgba(56,189,248,.14); border: 1px solid var(--accent); color: var(--accent); font-weight: 600; }
 .star-btn {
   margin-left: auto; background: transparent; border: 1px solid var(--border);
   border-radius: 8px; padding: 4px 10px; cursor: pointer; font-size: .85rem;
@@ -415,6 +416,7 @@ function renderQuestion() {
     <div class="qcard">
       <div class="qmeta">
         <span class="tag">${esc(t.secName)}</span>
+        <span class="tag source">Fuente: Orthobullets QBank</span>
         <span>${esc(t.name)} · Pregunta ${q.n}</span>
         <span>(${curIdx + 1} de ${list.length})</span>
         <button class="star-btn ${starred?'on':''}" id="starBtn">${starred ? '⭐ Marcada' : '☆ Marcar'}</button>
@@ -436,7 +438,7 @@ function renderQuestion() {
         ${chosen !== undefined ? '<button class="btn ghost" id="clearOneBtn">Reintentar esta</button>' : ''}
       </div>
       ${showAns ? `
-        <div class="qexp">
+        <div class="qexp" id="expBlock">
           ${banner}
           ${renderRich(q.exp)}
           ${q.refs ? `<details class="refs"><summary>Referencias</summary><p>${esc(q.refs)}</p></details>` : ''}
@@ -457,6 +459,8 @@ function renderQuestion() {
     renderStats();
     renderSidebar();
     renderQuestion();
+    const eb = document.getElementById('expBlock');
+    if (eb) eb.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   });
   document.getElementById('starBtn').onclick = () => {
     if (state.stars[q.id]) delete state.stars[q.id]; else state.stars[q.id] = true;
@@ -522,6 +526,15 @@ document.addEventListener('keydown', e => {
   if (e.key === 'ArrowLeft' || e.key === 'p') { const b = document.getElementById('prevBtn'); if (b && !b.disabled) b.click(); }
   if (/^[1-9]$/.test(e.key)) { const b = document.querySelector(`.opt[data-n="${e.key}"]`); if (b) b.click(); }
 });
+
+const params = new URLSearchParams(location.search);
+const pTopic = params.get('topic');
+if (pTopic && topicById[pTopic]) {
+  filterTopic = pTopic;
+  filterSec = topicById[pTopic].sec;
+}
+const pQ = Number(params.get('q'));
+if (pQ >= 1) curIdx = pQ - 1;
 
 applyTheme();
 renderAll();
