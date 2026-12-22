@@ -182,6 +182,31 @@ button, input, select { font: inherit; color: inherit; }
 .lightbox.open { display: flex; }
 .lightbox img { max-width: 96vw; max-height: 92vh; object-fit: contain; border-radius: 6px; }
 
+.modal-bg {
+  position: fixed; inset: 0; background: rgba(0,0,0,.65); z-index: 90;
+  display: none; align-items: center; justify-content: center; padding: 16px;
+}
+.modal-bg.open { display: flex; }
+.modal {
+  background: var(--bg2); border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 20px; width: 100%; max-width: 420px; box-shadow: 0 12px 36px rgba(0,0,0,.4);
+}
+.modal h3 { margin: 0 0 8px; font-size: 1.05rem; }
+.modal p { margin: 0 0 12px; font-size: .85rem; color: var(--muted); }
+.prof-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; max-height: 220px; overflow-y: auto; }
+.prof-row {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  background: var(--bg); border: 1px solid var(--border); border-radius: 8px;
+  padding: 8px 11px; cursor: pointer; text-align: left; font-size: .88rem;
+}
+.prof-row:hover { border-color: var(--accent); }
+.prof-row.active { background: rgba(56,189,248,.14); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.prof-form { display: flex; gap: 8px; margin-bottom: 12px; }
+.prof-form input {
+  flex: 1; background: var(--bg); border: 1px solid var(--border);
+  border-radius: 8px; padding: 7px 10px; font-size: .9rem;
+}
+
 .menu-btn { display: none; }
 .backdrop { display: none; }
 @media (max-width: 860px) {
@@ -204,6 +229,7 @@ button, input, select { font: inherit; color: inherit; }
   <button class="btn menu-btn" id="menuBtn" title="Temas">☰ Temas</button>
   <div class="brand">🦴 Examen de Mano <small>Orthobullets · 22 dic</small></div>
   <div class="spacer"></div>
+  <button class="btn" id="profileBtn" title="Cada colega guarda sus respuestas en su equipo; aquí puedes poner tu nombre o cambiar de perfil">👤 Mi perfil</button>
   <button class="btn" id="modeBtn" title="Alternar modo estudio / repaso rápido">Modo: Estudio</button>
   <button class="btn" id="shuffleBtn" title="Mezclar preguntas">🔀 Mezclar</button>
   <button class="btn" id="themeBtn" title="Cambiar tema">☀️</button>
@@ -233,16 +259,45 @@ button, input, select { font: inherit; color: inherit; }
   </main>
 </div>
 
+<div class="modal-bg" id="profileModal">
+  <div class="modal">
+    <h3>Perfil de estudio</h3>
+    <p>Cada colega guarda sus propias respuestas automáticamente en su celular o computador (no se mezclan con las de otros). Si comparten equipo, crea perfiles separados:</p>
+    <div class="prof-list" id="profList"></div>
+    <div class="prof-form">
+      <input id="profInput" type="text" maxlength="32" placeholder="Tu nombre (ej. Rodrigo)">
+      <button class="btn primary" id="profSaveBtn">Usar / crear</button>
+    </div>
+    <div style="display:flex;justify-content:flex-end">
+      <button class="btn" id="profCloseBtn">Cerrar</button>
+    </div>
+  </div>
+</div>
+
 <div class="lightbox" id="lightbox"><img id="lbImg" alt=""></div>
 
 <script src="data.js"></script>
 <script>
-const KEY = 'mano_ob_v1';
-const state = JSON.parse(localStorage.getItem(KEY) || '{}');
-state.answers = state.answers || {};   // qid -> chosen int
-state.stars = state.stars || {};       // qid -> true
-state.theme = state.theme || 'dark';
-state.mode = state.mode || 'study';    // study | review
+const PROFILES_KEY = 'mano_ob_profiles_v1';
+const ACTIVE_KEY = 'mano_ob_active_v1';
+function storageKey(name) {
+  return name === 'Mi perfil'
+    ? 'mano_ob_v1'
+    : 'mano_ob_v1__' + name.trim().toLowerCase().replace(/[^a-z0-9áéíóúñ]+/g, '_');
+}
+function loadState(name) {
+  const s = JSON.parse(localStorage.getItem(storageKey(name)) || '{}');
+  s.answers = s.answers || {};   // qid -> chosen int
+  s.stars = s.stars || {};       // qid -> true
+  s.theme = s.theme || 'dark';
+  s.mode = s.mode || 'study';    // study | review
+  return s;
+}
+let profiles = JSON.parse(localStorage.getItem(PROFILES_KEY) || '["Mi perfil"]');
+if (!Array.isArray(profiles) || !profiles.length) profiles = ['Mi perfil'];
+let activeProfile = localStorage.getItem(ACTIVE_KEY) || 'Mi perfil';
+if (!profiles.includes(activeProfile)) profiles.push(activeProfile);
+let state = loadState(activeProfile);
 
 let filterSec = 'all';
 let filterTopic = 'all';
@@ -266,7 +321,37 @@ const SECS = [
   {id:'4', name:'Plexo obstétrico'}
 ];
 
-function save() { localStorage.setItem(KEY, JSON.stringify(state)); }
+function save() { localStorage.setItem(storageKey(activeProfile), JSON.stringify(state)); }
+function saveProfiles() {
+  localStorage.setItem(PROFILES_KEY, JSON.stringify(profiles));
+  localStorage.setItem(ACTIVE_KEY, activeProfile);
+}
+function updateProfileBtn() {
+  document.getElementById('profileBtn').textContent = '👤 ' + activeProfile;
+}
+function switchProfile(name) {
+  const clean = name.trim();
+  if (!clean) return;
+  if (!profiles.includes(clean)) profiles.push(clean);
+  activeProfile = clean;
+  saveProfiles();
+  state = loadState(activeProfile);
+  revealMap = {};
+  updateProfileBtn();
+  applyTheme();
+  document.getElementById('profileModal').classList.remove('open');
+  renderAll();
+}
+function renderProfilesModal() {
+  const total = QUESTIONS.length;
+  const el = document.getElementById('profList');
+  el.innerHTML = profiles.map(name => {
+    const s = loadState(name);
+    const ans = Object.keys(s.answers || {}).length;
+    return `<button class="prof-row ${name === activeProfile ? 'active' : ''}" data-name="${esc(name)}"><span>👤 ${esc(name)}</span><span class="badge">${ans}/${total}</span></button>`;
+  }).join('');
+  el.querySelectorAll('.prof-row').forEach(b => b.onclick = () => switchProfile(b.dataset.name));
+}
 
 function applyTheme() {
   document.documentElement.setAttribute('data-theme', state.theme);
@@ -372,6 +457,7 @@ function renderSidebar() {
     curIdx = 0;
     closeMenu();
     renderAll();
+    window.scrollTo({ top: 0, behavior: 'instant' });
   });
 }
 
@@ -512,8 +598,21 @@ document.getElementById('shuffleBtn').onclick = () => {
   }
   curIdx = 0; renderAll();
 };
+document.getElementById('profileBtn').onclick = () => {
+  renderProfilesModal();
+  document.getElementById('profInput').value = '';
+  document.getElementById('profileModal').classList.add('open');
+};
+document.getElementById('profCloseBtn').onclick = () => document.getElementById('profileModal').classList.remove('open');
+document.getElementById('profileModal').onclick = e => {
+  if (e.target.id === 'profileModal') e.currentTarget.classList.remove('open');
+};
+document.getElementById('profSaveBtn').onclick = () => switchProfile(document.getElementById('profInput').value);
+document.getElementById('profInput').onkeydown = e => {
+  if (e.key === 'Enter') switchProfile(e.target.value);
+};
 document.getElementById('resetBtn').onclick = () => {
-  if (!confirm('¿Reiniciar todas tus respuestas y marcas?')) return;
+  if (!confirm(`¿Reiniciar todas las respuestas y marcas del perfil "${activeProfile}"?`)) return;
   state.answers = {}; state.stars = {}; revealMap = {}; save(); renderAll();
 };
 document.getElementById('statusFilter').onchange = e => { filterStatus = e.target.value; curIdx = 0; renderQuestion(); };
@@ -521,7 +620,10 @@ document.getElementById('search').oninput = e => { searchTerm = e.target.value; 
 
 document.addEventListener('keydown', e => {
   if (['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)) return;
-  if (e.key === 'Escape') document.getElementById('lightbox').classList.remove('open');
+  if (e.key === 'Escape') {
+    document.getElementById('lightbox').classList.remove('open');
+    document.getElementById('profileModal').classList.remove('open');
+  }
   if (e.key === 'ArrowRight' || e.key === 'n') { const b = document.getElementById('nextBtn'); if (b && !b.disabled) b.click(); }
   if (e.key === 'ArrowLeft' || e.key === 'p') { const b = document.getElementById('prevBtn'); if (b && !b.disabled) b.click(); }
   if (/^[1-9]$/.test(e.key)) { const b = document.querySelector(`.opt[data-n="${e.key}"]`); if (b) b.click(); }
@@ -536,6 +638,7 @@ if (pTopic && topicById[pTopic]) {
 const pQ = Number(params.get('q'));
 if (pQ >= 1) curIdx = pQ - 1;
 
+updateProfileBtn();
 applyTheme();
 renderAll();
 </script>
